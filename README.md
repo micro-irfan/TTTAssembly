@@ -243,7 +243,8 @@ nextflow run assembly_qc.nf --help
 ```
 
 Tools: **gfastats** (contiguity), **seqtk telo** (telomere-capped contigs), **compleasm** (gene
-completeness — supersedes BUSCO), **QUAST** (assembly evaluation), **Merqury** (k-mer
+completeness — supersedes BUSCO), **BlobToolKit** (snail plot from compleasm's table — add
+`blobtools` alongside `compleasm`), **QUAST** (assembly evaluation), **Merqury** (k-mer
 QV/completeness), **Merfin** (read-aware QV*). Selected via `--tools` (default
 `gfastats,seqtk,compleasm`).
 

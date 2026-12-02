@@ -573,7 +573,8 @@ Full history/decisions/open questions: `sessions/session_assembly_qc.md`.
   `--assembly` with a bacterial `--compleasm_lineage`; a human run adds the haplotypes and the
   telomere/QV tools.
 - Tools: **gfastats** (contiguity), **seqtk telo** (telomere-capped contigs), **compleasm**
-  (gene completeness — supersedes BUSCO, not used here), **QUAST** (assembly evaluation),
+  (gene completeness — supersedes BUSCO, not used here), **BlobToolKit** (snail plot, built
+  from compleasm's BUSCO-format table — requires `compleasm`), **QUAST** (assembly evaluation),
   **Merqury** (k-mer QV/completeness), **Merfin** (read-aware QV*). Selected via `--tools`.
 
 ### Provisioning — conda only, for now
@@ -587,8 +588,9 @@ functional for this workflow until `.def` recipes are added and a `container = .
 added to each of these `withLabel:` blocks (same block, no separate profile-scoped one needed —
 see §7). Env YAMLs live in the existing `conda/` directory (not a separate one) — `conda/gfastats.yml`,
 `conda/seqtk.yml`, `conda/compleasm.yml`, `conda/quast.yml`, `conda/meryl.yml`,
-`conda/merqury.yml`, `conda/genomescope2.yml`, `conda/merfin.yml`. One env per process — don't
-merge tools into a shared env.
+`conda/merqury.yml`, `conda/genomescope2.yml`, `conda/merfin.yml`, `conda/blobtools.yml`
+(blobtoolkit + blobtk — the one env holding two packages, since `BLOBTOOLS` needs both). One env
+per process — don't merge tools into a shared env.
 
 Using labels here (rather than hardcoding `conda`/`container` directly on each process, as an
 earlier draft of this feature's kickoff doc proposed) means tuning cpus/memory per tool later is
@@ -600,7 +602,7 @@ a one-line `withLabel:` addition in `nextflow.config`, not a module edit.
 | `--assembly` | `null` | **Required.** Primary/combined assembly FASTA. |
 | `--assembly_H1` | `null` | Optional haplotype 1 FASTA. |
 | `--assembly_H2` | `null` | Optional haplotype 2 FASTA. |
-| `--tools` | `gfastats,seqtk,compleasm` | Comma-separated subset of `{gfastats,seqtk,compleasm,quast,merqury,merfin}`, or `none`. |
+| `--tools` | `gfastats,seqtk,compleasm` | Comma-separated subset of `{gfastats,seqtk,compleasm,blobtools,quast,merqury,merfin}`, or `none`. |
 | `--output` | `assembly_qc`* | Output directory. |
 | `--sample` | `assembly`* | Output prefix. |
 | `--genome_size` | `3100000000` | Haploid expected size (bp) — gfastats NGx, QUAST `--est-ref-size`, GenomeScope2. |
@@ -622,13 +624,14 @@ when the user didn't pass `--output`/`--sample` explicitly.
 
 ### `--tools` parsing rules
 - Split on commas, trim, lowercase. Every token must be in
-  `{gfastats,seqtk,compleasm,quast,merqury,merfin}` — else fail listing the bad token(s).
+  `{gfastats,seqtk,compleasm,blobtools,quast,merqury,merfin}` — else fail listing the bad token(s).
 - `none` or empty → run nothing, don't error.
+- `blobtools` without `compleasm` → fail (it consumes compleasm's BUSCO-format table).
 - `merqury` or `merfin` without `--reads` → fail. `merfin` without `--merfin_peak` → fail.
 - All validated fail-fast in `assembly_qc.nf`, before any process launches.
 
 ### Which assemblies each tool runs on
-- `gfastats`, `seqtk`, `compleasm`, `merfin`: **per assembly** in the list (1–3 of
+- `gfastats`, `seqtk`, `compleasm`, `blobtools`, `merfin`: **per assembly** in the list (1–3 of
   combined/h1/h2). Nextflow DSL2 forbids invoking the same process more than once in one
   workflow scope (see §3's multi-flowcell note for where the main pipeline hit this) — so each
   of these is called **once** in `workflows/assembly_qc.nf`, fed a single channel of
@@ -653,6 +656,11 @@ both_ends=$(cut -f1 ${prefix}.telo.bed | sort | uniq -d | wc -l)
 # compleasm
 compleasm run -a ${fasta} -o compleasm_${label} -l ${params.compleasm_lineage} -t ${task.cpus} \
     ${params.compleasm_downloads ? "-L ${params.compleasm_downloads}" : ""}
+
+# BlobToolKit — per assembly, after compleasm. Prepends BUSCO's "# The lineage dataset is:"
+# header to compleasm's table if missing; snail plot rendered with blobtk (no headless browser).
+blobtools create --fasta ${fasta} --busco busco_full_table.tsv --threads ${task.cpus} ${prefix}.blobdir
+blobtk plot -d ${prefix}.blobdir -v snail -o ${prefix}.snail.png   # and .svg
 
 # QUAST — one run, all assemblies; --large auto by genome size unless --quast_large forces it
 quast.py -t ${task.cpus} -o quast --est-ref-size ${params.genome_size} \

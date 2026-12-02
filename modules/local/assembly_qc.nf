@@ -2,7 +2,7 @@
 // (workflows/assembly_qc.nf, entry point ./assembly_qc.nf at the repo root). See CLAUDE.md §10.
 // Each carries its own label (one per tool/conda env — see nextflow.config's conda profile);
 // grouped into one file per the repo's directory-decluttering preference, not because they
-// share a label (unlike common.nf/raw_qc.nf/tool_versions.nf, these 8 are all separate envs).
+// share a label (unlike common.nf/raw_qc.nf/tool_versions.nf, these 9 are all separate envs).
 
 // GFASTATS
 // Contiguity stats, per assembly (combined/H1/H2). Expected size comes from the workflow
@@ -69,11 +69,64 @@ process COMPLEASM {
 
     output:
     tuple val(label), path("compleasm_${label}/**"), emit: report
+    // BUSCO-format table (one lineage dir, e.g. compleasm_h1/primates_odb10/) — feeds BLOBTOOLS.
+    tuple val(label), path("compleasm_${label}/*/full_table_busco_format.tsv"), emit: busco_table
 
     script:
     def downloads_arg = params.compleasm_downloads ? "-L ${params.compleasm_downloads}" : ''
     """
     compleasm run -a ${fasta} -o compleasm_${label} -l ${params.compleasm_lineage} -t ${task.cpus} ${downloads_arg}
+    """
+}
+
+// BLOBTOOLS
+// BlobToolKit snail plot, per assembly (combined/H1/H2), built from the assembly FASTA plus
+// COMPLEASM's BUSCO-format full table (compleasm stands in for BUSCO here, as everywhere else in
+// this workflow). Runs only after COMPLEASM; `--tools blobtools` requires `compleasm` too
+// (validated in assembly_qc.nf).
+//
+// - blobtools reads the lineage name from BUSCO's "# The lineage dataset is: <name> (...)"
+//   header line to name its busco field. compleasm's BUSCO-format table may not carry that
+//   header, so it's prepended when missing. `lineage` is the compleasm lineage dir name (e.g.
+//   primates_odb10), worked out by the caller from the table's parent directory.
+// - The snail plot is rendered with `blobtk plot` rather than `blobtools view --plot`: the latter
+//   drives a headless browser (firefox/chromium + selenium), which is fragile on HPC nodes;
+//   blobtk renders PNG/SVG directly from the BlobDir.
+
+process BLOBTOOLS {
+    tag "${params.sample}:${label}"
+    label 'blobtools'
+    publishDir "${params.output}/blobtools", mode: 'copy'
+
+    input:
+    tuple val(label), path(fasta), val(lineage), path(busco_table)
+
+    output:
+    tuple val(label), path("${params.sample}.${label}.blobdir"),  emit: blobdir
+    tuple val(label), path("${params.sample}.${label}.snail.png"), emit: snail_png
+    tuple val(label), path("${params.sample}.${label}.snail.svg"), emit: snail_svg
+
+    script:
+    def prefix = "${params.sample}.${label}"
+    """
+    if grep -q '^# The lineage dataset is:' ${busco_table}; then
+        cp ${busco_table} busco_full_table.tsv
+    else
+        {
+            printf '# BUSCO version is: compleasm\\n'
+            printf '# The lineage dataset is: %s (converted from compleasm full_table_busco_format.tsv)\\n' "${lineage}"
+            cat ${busco_table}
+        } > busco_full_table.tsv
+    fi
+
+    blobtools create \\
+        --fasta ${fasta} \\
+        --busco busco_full_table.tsv \\
+        --threads ${task.cpus} \\
+        ${prefix}.blobdir
+
+    blobtk plot -d ${prefix}.blobdir -v snail -o ${prefix}.snail.png
+    blobtk plot -d ${prefix}.blobdir -v snail -o ${prefix}.snail.svg
     """
 }
 

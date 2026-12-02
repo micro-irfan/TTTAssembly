@@ -24,8 +24,10 @@ def helpMessage() {
     Options:
       --assembly_H1         Optional haplotype 1 FASTA.
       --assembly_H2         Optional haplotype 2 FASTA.
-      --tools               Comma-separated subset of {gfastats,seqtk,compleasm,quast,merqury,merfin},
-                             or 'none' (default: ${params.tools})
+      --tools               Comma-separated subset of
+                             {gfastats,seqtk,compleasm,blobtools,quast,merqury,merfin},
+                             or 'none' (default: ${params.tools}). blobtools (BlobToolKit snail
+                             plot) requires compleasm.
       --output              Output directory (default: ${params.output})
       --sample              Output prefix (default: ${params.sample})
       --genome_size         Haploid expected size in bp; used by gfastats/QUAST/GenomeScope2
@@ -54,7 +56,7 @@ def helpMessage() {
       # Human diploid T2T assembly, full tool set against CHM13
       nextflow run assembly_qc.nf -profile conda \\
         --assembly combined.fasta --assembly_H1 hap1.fasta --assembly_H2 hap2.fasta \\
-        --tools gfastats,seqtk,compleasm,quast,merqury,merfin \\
+        --tools gfastats,seqtk,compleasm,blobtools,quast,merqury,merfin \\
         --reads 'reads/*.fastq.gz' --merfin_peak 35 \\
         --quast_reference chm13v2.0.fasta --output results/assembly_qc
 
@@ -93,7 +95,7 @@ workflow {
     // -----------------------------------------------------------------------
     def errors = []
 
-    def ALLOWED_TOOLS = ['gfastats', 'seqtk', 'compleasm', 'quast', 'merqury', 'merfin'] as Set
+    def ALLOWED_TOOLS = ['gfastats', 'seqtk', 'compleasm', 'blobtools', 'quast', 'merqury', 'merfin'] as Set
 
     if (!params.assembly) {
         errors << "--assembly is required"
@@ -112,6 +114,11 @@ workflow {
 
     if (('merqury' in tools || 'merfin' in tools) && !params.reads) {
         errors << "--reads is required when --tools includes merqury or merfin"
+    }
+
+    if ('blobtools' in tools && !('compleasm' in tools)) {
+        errors << "--tools: blobtools needs compleasm too (the snail plot is built from compleasm's " +
+                  "BUSCO-format table), e.g. --tools compleasm,blobtools"
     }
 
     if ('merfin' in tools && !params.merfin_peak) {

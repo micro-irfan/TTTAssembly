@@ -1,0 +1,9 @@
+name: ont-t2t-blobtools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # blobtoolkit provides `blobtools create`; blobtk renders the snail plot without a headless
+  # browser (see BLOBTOOLS in modules/local/assembly_qc.nf).
+  - blobtoolkit
+  - blobtk

@@ -4,19 +4,19 @@
 // validated everything (required params, --tools tokens, --reads/--merfin_peak requirements)
 // before this is called, so no re-validation happens here.
 //
-// GFASTATS/SEQTK_TELO/COMPLEASM/MERFIN each run per assembly (1-3 of: combined/H1/H2). Nextflow
+// GFASTATS/SEQTK_TELO/COMPLEASM/BLOBTOOLS/MERFIN each run per assembly (1-3 of: combined/H1/H2). Nextflow
 // DSL2 forbids invoking the same process more than once in one workflow scope (see CLAUDE.md
 // §3's multi-flowcell note for where the main pipeline hit this), so each is called exactly
 // once here, fed a single channel covering every assembly — Nextflow fans that out into one
 // task per item automatically, rather than looping and calling the process per assembly.
 
-include { GFASTATS; SEQTK_TELO; COMPLEASM; QUAST; MERYL_COUNT; MERQURY; GENOMESCOPE2; MERFIN } from '../modules/local/assembly_qc.nf'
+include { GFASTATS; SEQTK_TELO; COMPLEASM; BLOBTOOLS; QUAST; MERYL_COUNT; MERQURY; GENOMESCOPE2; MERFIN } from '../modules/local/assembly_qc.nf'
 
 // Splits/validates --tools the same way assembly_qc.nf's validation block does. Re-parsed here
 // (rather than passed in) to match the main pipeline's convention of workflows reading params
 // directly instead of receiving pre-parsed arguments from the entry script.
 def parseTools(String toolsStr) {
-    def allowed = ['gfastats', 'seqtk', 'compleasm', 'quast', 'merqury', 'merfin'] as Set
+    def allowed = ['gfastats', 'seqtk', 'compleasm', 'blobtools', 'quast', 'merqury', 'merfin'] as Set
     if (!toolsStr || toolsStr.trim().toLowerCase() == 'none') return [] as Set
     toolsStr.split(',').collect { it.trim().toLowerCase() } as Set
 }
@@ -46,6 +46,15 @@ workflow ASSEMBLY_QC {
     }
     if ('compleasm' in tools) {
         COMPLEASM(assemblies_ch)
+
+        // BlobToolKit snail plot from each assembly + its compleasm table. assembly_qc.nf
+        // guarantees 'compleasm' is also in --tools whenever 'blobtools' is, so this only
+        // lives inside this block. The table's parent dir is the lineage name (e.g.
+        // primates_odb10), passed through for the BUSCO header BLOBTOOLS may need to add.
+        if ('blobtools' in tools) {
+            busco_ch = COMPLEASM.out.busco_table.map { label, tbl -> [ label, tbl.parent.name, tbl ] }
+            BLOBTOOLS(assemblies_ch.join(busco_ch))   // -> [ label, fasta, lineage, table ]
+        }
     }
 
     // --- QUAST: one run over every provided assembly --------------------------

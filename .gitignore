@@ -6,3 +6,5 @@ venv/
 .claude/
 sessions/
 images/
+results/
+tmp/
