@@ -18,7 +18,8 @@ def helpMessage() {
         --max_memory_gb <GB> [options]
 
     Required (expert mode):
-      --ulk_reads       Path to the ULK BAM. Comma-separate multiple flowcells
+      --ulk_reads       Path to the ULK BAM (or .fastq/.fastq.gz — note the qs/length filter
+                        only applies to BAM input). Comma-separate multiple flowcells
                         (e.g. "fc1.bam,fc2.bam,fc3.bam") to merge them before use.
       --max_memory_gb   Integer GB passed to Verkko --local-memory.
       One of:
@@ -40,10 +41,11 @@ def helpMessage() {
     Scalable-mode options (sub-mode is auto-selected — see CLAUDE.md §11):
       --mat_reads / --pat_reads   Maternal/paternal reads for trio phasing (via yak). Both
                                    required together, or neither. Mutually exclusive with
-                                   --hic_reads_1/2.
+                                   --hic_reads_1/2. Each accepts a comma-separated list (merged).
       --hic_reads_1 / --hic_reads_2   Hi-C pair for Hi-C phasing (shared with expert mode).
                                         Both required together, or neither. Mutually exclusive
-                                        with --mat_reads/--pat_reads.
+                                        with --mat_reads/--pat_reads. Each accepts a
+                                        comma-separated list (merged; same count for R1 and R2).
       --telo_motif      Telomere motif for `hifiasm --telo-m` (default: ${params.telo_motif})
       --plot            Also run NanoPlot on the long reads (default: ${params.plot})
       --threads         Default CPUs per process (default: ${params.threads})
@@ -144,6 +146,14 @@ else if (params.mode == 'scalable') {
     }
     if (has_hic1 != has_hic2) {
         errors << "--hic_reads_1 and --hic_reads_2 must both be provided"
+    }
+    else if (has_hic1 && has_hic2) {
+        def n1 = params.hic_reads_1.split(',').size()
+        def n2 = params.hic_reads_2.split(',').size()
+        if (n1 != n2) {
+            errors << "--hic_reads_1 and --hic_reads_2 must list the same number of " +
+                      "comma-separated files (got ${n1} vs ${n2})"
+        }
     }
     if (has_mat && has_pat && has_hic1 && has_hic2) {
         errors << "Provide either --mat_reads/--pat_reads (trio) or --hic_reads_1/--hic_reads_2 " +

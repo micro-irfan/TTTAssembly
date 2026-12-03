@@ -109,13 +109,23 @@ process BLOBTOOLS {
     script:
     def prefix = "${params.sample}.${label}"
     """
-    if grep -q '^# The lineage dataset is:' ${busco_table}; then
+    # BlobToolKit's busco parser (blobtools/lib/busco.py) needs a real BUSCO v5 preamble:
+    #   line 1: "# BUSCO version is: X"
+    #   line 2: "# The lineage dataset is: SET (Creation date: D, number of genomes: N, number of BUSCOs: N)"
+    #   line 3: "# Busco id<TAB>Status<TAB>..." column header
+    # It splits line 2 on ':', '(', ')', ',' and reads the BUSCO count from field 7, so a
+    # short/free-form line 2 crashes with IndexError. compleasm's table has no such preamble.
+    if grep -q '^# The lineage dataset is:.*number of BUSCOs:' ${busco_table}; then
         cp ${busco_table} busco_full_table.tsv
     else
+        n_buscos=\$(grep -v '^#' ${busco_table} | cut -f1 | grep -v '^\$' | sort -u | wc -l)
         {
-            printf '# BUSCO version is: compleasm\\n'
-            printf '# The lineage dataset is: %s (converted from compleasm full_table_busco_format.tsv)\\n' "${lineage}"
-            cat ${busco_table}
+            printf '# BUSCO version is: 5.0.0\\n'
+            printf '# The lineage dataset is: %s (Creation date: NA, number of genomes: 0, number of BUSCOs: %s)\\n' "${lineage}" "\$n_buscos"
+            if ! head -n1 ${busco_table} | grep -q '^# Busco id'; then
+                printf '# Busco id\\tStatus\\tSequence\\tGene Start\\tGene End\\tStrand\\tScore\\tLength\\tOrthoDB url\\tDescription\\n'
+            fi
+            grep -v '^# BUSCO version is:' ${busco_table} | grep -v '^# The lineage dataset is:'
         } > busco_full_table.tsv
     fi
 

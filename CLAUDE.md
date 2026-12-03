@@ -739,8 +739,13 @@ mode. New:
 | Param | Default | Meaning |
 |---|---|---|
 | `--long_reads` | `null` | **Required.** ONT long reads: `.bam`, `.fastq`, or `.fastq.gz`. Comma-separated list merges multiple flowcells (same mechanism as `--ulk_reads`, §3). |
-| `--mat_reads` | `null` | Maternal reads for trio phasing (via yak). Single file only (no comma-separated merge). |
-| `--pat_reads` | `null` | Paternal reads for trio phasing (via yak). Single file only. |
+| `--mat_reads` | `null` | Maternal reads for trio phasing (via yak). Comma-separated list merges (same mechanism as `--long_reads`). |
+| `--pat_reads` | `null` | Paternal reads for trio phasing (via yak). Comma-separated list merges. |
+
+`--hic_reads_1`/`--hic_reads_2` also accept comma-separated lists in scalable mode (same count
+for R1 and R2, validated in `main.nf`). One FASTQ/FASTQ.GZ per mate is passed straight to
+hifiasm (it reads `.gz` itself); more than one file per mate (or BAM) is merged to one plain
+FASTQ per mate via `PREPARE_LONGREADS_HIC_R1`/`_R2` first.
 | `--telo_motif` | `CCCTAA` | Telomere motif for `hifiasm --telo-m` (human/vertebrate default; change per species). |
 
 ### `workflows/scalable.nf` steps
@@ -748,18 +753,20 @@ mode. New:
 2. `PREPARE_LONGREADS` normalizes `--long_reads` to plain FASTQ (merge multi-flowcell +
    BAM→FASTQ, no filtering — hifiasm handles uncorrected reads directly). In trio mode,
    `--pat_reads`/`--mat_reads` are **also** routed through `PREPARE_LONGREADS` uniformly
-   (handles BAM or FASTQ/FASTQ.GZ either way), not just when they happen to be BAM.
+   (handles BAM or FASTQ/FASTQ.GZ, one file or a comma-separated list), not just when they
+   happen to be BAM. In Hi-C mode, `--hic_reads_1`/`_2` go through it only when there is more
+   than one file per mate (or BAM).
 3. **Pre-assembly QC — reused from expert mode, not a new module**: `SEQKIT_STATS` on the
    normalized long reads (always), `NANOPLOT` when `--plot` is set — the exact same processes
    `workflows/expert.nf` uses, from `modules/local/raw_qc.nf`.
 4. Trio mode only: `YAK_COUNT` on each normalized parent's reads.
 5. `HIFIASM` → `GFA_TO_FASTA`.
 
-`PREPARE_LONGREADS` is called for up to 3 sources in one run (long reads always, pat/mat in
-trio mode) and `YAK_COUNT` for 2 (pat+mat together) — DSL2 forbids invoking the same process
-more than once in one workflow scope (§3's multi-flowcell note is where the main pipeline first
-hit this), so each is imported under a distinct alias per call site
-(`PREPARE_LONGREADS_LONGREADS`/`_PAT`/`_MAT`, `YAK_COUNT_PAT`/`_MAT`), same pattern as
+`PREPARE_LONGREADS` is called for up to 3 sources in one run (long reads always, plus pat/mat in
+trio mode or Hi-C R1/R2 in Hi-C mode) and `YAK_COUNT` for 2 (pat+mat together) — DSL2 forbids
+invoking the same process more than once in one workflow scope (§3's multi-flowcell note is where
+the main pipeline first hit this), so each is imported under a distinct alias per call site
+(`PREPARE_LONGREADS_LONGREADS`/`_PAT`/`_MAT`/`_HIC_R1`/`_HIC_R2`, `YAK_COUNT_PAT`/`_MAT`), same pattern as
 `BAM_TO_FASTQ_ULK`/`_POREC`/etc. in `workflows/expert.nf`. `HIFIASM` and `GFA_TO_FASTA` need no
 aliasing — each has exactly one call site (`GFA_TO_FASTA` is fed a flattened 3-item GFA channel
 from one call, fanned out automatically, not looped).
